@@ -5,7 +5,7 @@
 
 import { PLAYERS, ROUNDS, SLOTS, STRAT } from './board-data.js';
 
-export const P = PLAYERS.map((a) => ({ r: a[0], n: a[1], p: a[2], t: a[3], adp: a[4], tag: a[5], note: a[6], cliff: a[7] }));
+export const P = PLAYERS.map((a) => ({ r: a[0], n: a[1], p: a[2], t: a[3], adp: a[4], tag: a[5], note: a[6], cliff: a[7], espn: a[8] ?? null, total: a[9] ?? null, apg: a[10] ?? null, lo: a[11] ?? null, hi: a[12] ?? null }));
 
 const state = { filter: 'ALL', q: '', gone: new Set(), mine: new Set() };
 const CLIFFS = {
@@ -27,6 +27,20 @@ function tagHTML(t) {
   if (!t) return '';
   const m = { target: 'TARGET', fade: 'FADE', inj: 'INJURY', handcuff: 'HANDCUFF' };
   return '<span class="tag ' + t + '">' + m[t] + '</span>';
+}
+
+function statHTML(pl) {
+  if (pl.total == null) return '<div class="sline dim">No 2025 NFL stats</div>';
+  return '<div class="sline" title="2025 PPR: season total, per-game average, and worst/best game among games actually played">2025: <b>' +
+    pl.total + '</b> pts · <b>' + pl.apg + '</b>/gm · low <b>' + pl.lo + '</b> · high <b>' + pl.hi + '</b></div>';
+}
+
+function espnHTML(pl) {
+  if (pl.espn == null) return '<div class="adp" title="Not in ESPN\'s top 150"><b>—</b><span>ESPN</span></div>';
+  const d = pl.espn - pl.r;
+  let cls = '';
+  if (d >= 6) cls = 'v'; else if (d <= -6) cls = 'r';
+  return '<div class="adp" title="ESPN (Mike Clay PPR) has this player at ' + pl.espn + '; this board says ' + pl.r + '"><b>' + pl.espn + '</b><span class="' + cls + '">ESPN</span></div>';
 }
 
 function adpHTML(pl) {
@@ -63,7 +77,7 @@ export function render() {
       '<div class="rk">' + pl.r + '</div><div><div><span class="nm">' + pl.n + '</span>' +
       '<span class="pos ' + pl.p + '">' + pl.p + '</span><span class="tm">' + pl.t + '</span>' + tagHTML(pl.tag) +
       (onTeam ? '<span class="tag target">ON TEAM</span>' : '') + '</div>' +
-      '<div class="note">' + pl.note + '</div></div>' + adpHTML(pl) +
+      '<div class="note">' + pl.note + '</div>' + statHTML(pl) + '</div>' + espnHTML(pl) + adpHTML(pl) +
       (teamHook && !onTeam ? '<button class="addbtn" title="Add to my team">+</button>' : '<span></span>');
     d.onclick = (e) => {
       if (e.target.classList.contains('addbtn')) { teamHook.onAdd(pl.r); return; }
