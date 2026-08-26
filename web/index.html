@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026 Draft Board — 10-Team Full PPR</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><div class="wrap">
+<h1>2026 Fantasy Draft Board</h1>
+<div class="sub"><span class="pill">10-team</span><span class="pill">Full PPR</span><span class="pill">1QB</span> Built Aug 18, 2026 &middot; ranks are for <b>this</b> format, ADP column is 12-team consensus</div>
+<nav>
+<button class="on" data-t="board">Big Board</button>
+<button data-t="rounds">Round by Round</button>
+<button data-t="slots">Draft Slot Plans</button>
+<button data-t="strat">Strategy</button>
+<span class="navgap"></span>
+<button data-t="team">My Team</button>
+<button data-t="lineup">Lineup</button>
+<button data-t="proj" id="nav-proj" style="display:none">Projections</button>
+<button data-t="account">Account</button>
+</nav>
+</div></header>
+<div class="wrap">
+
+<div class="banner" id="mode-banner" style="display:none">Demo mode — no backend configured. Teams save to this browser only. Add your Supabase URL and key to <code>config.js</code> to enable accounts.</div>
+
+<div class="panel on" id="board">
+  <div class="toolbar">
+    <input type="search" id="q" placeholder="Search player or team…">
+    <button class="fbtn on" data-p="ALL">All</button>
+    <button class="fbtn" data-p="RB">RB</button>
+    <button class="fbtn" data-p="WR">WR</button>
+    <button class="fbtn" data-p="TE">TE</button>
+    <button class="fbtn" data-p="QB">QB</button>
+    <button class="fbtn" data-p="TARGETS">★ Targets</button>
+    <button class="fbtn" id="reset">Reset</button>
+  </div>
+  <div class="hint">Click a player to cross them off as they're drafted. Shift-click to mark them as <b>yours</b> (green). With a team selected, the <b>+</b> button adds a player to your roster.</div>
+  <div class="counts" id="counts"></div>
+  <div id="list"></div>
+</div>
+
+<div class="panel" id="rounds"></div>
+<div class="panel" id="slots"></div>
+<div class="panel" id="strat"></div>
+
+<!-- My Team -->
+<div class="panel" id="team">
+  <p class="hint" id="need-auth">Sign in under <b>Account</b> to create a team.</p>
+  <div class="card" id="no-team" style="display:none"><h3>No team yet</h3><p>Create one below, then add players from the Big Board or the search.</p></div>
+
+  <div id="team-tools" style="display:none">
+    <div class="toolbar">
+      <select id="team-select"></select>
+      <span class="hint" id="slot-summary"></span>
+      <span class="navgap"></span>
+      <button class="fbtn" id="delete-team">Delete team</button>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Roster <span class="dim" id="roster-count"></span></h3>
+        <div id="roster"></div>
+      </div>
+      <div>
+        <div class="card">
+          <h3>Add a player</h3>
+          <input type="search" id="ps-q" placeholder="Search the player pool…" style="width:100%;margin-top:8px">
+          <div id="ps-results"></div>
+        </div>
+        <div class="card">
+          <h3>Not on the board?</h3>
+          <form id="custom-form" class="inl" style="margin-top:8px">
+            <input id="cp-name" placeholder="Player name" required>
+            <select id="cp-pos"><option>QB</option><option>RB</option><option>WR</option><option>TE</option><option>K</option><option>DST</option></select>
+            <input id="cp-team" placeholder="Team" maxlength="4" style="width:70px">
+            <button class="fbtn">Add</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="new-team-card">
+    <h3>Create a team</h3>
+    <form id="new-team-form" class="inl" style="margin-top:8px;flex-wrap:wrap">
+      <input id="nt-name" placeholder="Team name" required>
+      <input id="nt-league" placeholder="League (optional)">
+      <select id="nt-preset"></select>
+      <button class="fbtn">Create</button>
+      <div id="nt-custom" class="inl" style="display:none;width:100%;margin-top:8px"></div>
+    </form>
+  </div>
+</div>
+
+<!-- Lineup -->
+<div class="panel" id="lineup">
+  <div class="toolbar"><label>Week <select id="week"></select></label></div>
+  <div id="lineup-out"></div>
+</div>
+
+<!-- Projections (admin) -->
+<div class="panel" id="proj">
+  <div class="toolbar"><label>Week <select id="pj-week"></select></label><input type="search" id="pj-q" placeholder="Filter by name, team, or position…"></div>
+  <p class="hint">Week 0 is the season baseline; a weekly number overrides it for that week only. Status OUT / IR / SUSP and bye weeks remove a player from the optimizer. Changes save immediately and apply to every user.</p>
+  <div id="pj-table" class="card"></div>
+</div>
+
+<!-- Account -->
+<div class="panel" id="account">
+  <div id="auth-forms" class="card" style="max-width:420px">
+    <div class="toolbar" style="position:static;border:0;padding-top:0">
+      <button class="fbtn on" data-authtab="in">Sign in</button>
+      <button class="fbtn" data-authtab="up">Create account</button>
+    </div>
+    <form id="signin-form" class="stack">
+      <input id="si-email" type="email" placeholder="Email" required autocomplete="email">
+      <input id="si-pass" type="password" placeholder="Password" required autocomplete="current-password">
+      <button class="fbtn">Sign in</button>
+    </form>
+    <form id="signup-form" class="stack" style="display:none">
+      <input id="su-name" placeholder="Display name" required>
+      <input id="su-email" type="email" placeholder="Email" required autocomplete="email">
+      <input id="su-pass" type="password" placeholder="Password (8+ characters)" minlength="8" required autocomplete="new-password">
+      <button class="fbtn">Create account</button>
+    </form>
+  </div>
+  <div id="auth-user" class="card" style="display:none;max-width:420px">
+    <h3>Signed in</h3><p id="who"></p>
+    <button class="fbtn" id="signout" style="margin-top:10px">Sign out</button>
+  </div>
+</div>
+
+<footer>
+Ranks blend expert consensus (Yates / RotoWire 5-expert / Bleacher Report / CBS Richard) with Aug 11–18 ADP, adjusted for 10-team full PPR, then corrected for camp news through Aug 18. Unresolved as of build time: Malik Nabers' Week 1 status, Atlanta's QB, Cleveland's QB, George Kittle's PUP activation.
+</footer>
+</div>
+<div id="toast" class="toast"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
