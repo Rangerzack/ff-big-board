@@ -117,26 +117,90 @@ Any projection can be edited inline on the Lineup tab to see the lineup
 re-optimize; those edits are session-only. Admins save numbers for everyone
 on the Projections tab.
 
-### About the projections
+### Where the projections come from
 
-The draft board only has ranks and ADP, not point projections, so
-`0003_seed_projections.sql` derives a **placeholder baseline** from each
-player's rank within his position (a straight line per position: QB1 ≈ 24,
-RB1 ≈ 20, WR1 ≈ 19, TE1 ≈ 18… floored at 3). It's enough to make the optimizer
-produce sensible lineups on day one, but it is not a real projection. Plan to
-overwrite it with a real source (FantasyPros, ESPN, your own numbers) once the
-season starts — either through the Projections tab or by inserting rows into
-`projections` with `week = 0` for baseline and `week = N` for a given week.
+Real numbers, pulled from [Sleeper's public projections API][sleeper] — no key,
+no account, no rate limit to speak of. Week 0 is the season baseline (Sleeper's
+season total ÷ 17, i.e. points per game); weeks 1–18 are their weekly numbers.
+Each board player carries a `sleeper_id` so the two can be joined.
 
-Bye weeks are `null` until you fill them in (Projections tab, or a one-off
-`update players set bye_week = … where team = …`).
+Refresh them from the **Projections** tab (admin only):
+
+- **Sync this week from Sleeper** — the selected week plus the baseline. Do this
+  weekly during the season.
+- **Sync all 18 weeks** — a full refresh, takes a few seconds.
+
+Anything you type into the points box is saved with `source = 'manual'` and a
+sync will **never** overwrite it, so your own reads always win.
+
+Bye weeks are populated for all 32 teams and the optimizer drops those players
+automatically. They were derived from the same Sleeper data: a team is on bye in
+the week where none of its contributors have a projection.
+
+[sleeper]: https://api.sleeper.app/v1/projections/nfl/regular/2026/1
+
+## Connecting a Yahoo account
+
+Yahoo is the only major host with a real public OAuth API, so users can link
+their Yahoo account and import a roster in one click instead of adding players
+by hand. ESPN has no public API or OAuth (its private-league route requires
+users to paste session cookies, which this project deliberately does not do).
+
+The flow uses three Edge Functions and never lets a token reach the browser:
+
+1. `yahoo-auth` mints a single-use `state` token and returns Yahoo's consent URL.
+2. `yahoo-callback` is Yahoo's redirect target. It has `verify_jwt` **disabled**,
+   because a browser redirect from Yahoo cannot carry a Supabase JWT — it
+   authenticates on the `state` token instead (random, tied to one user,
+   single-use, 15-minute expiry). It swaps the code for tokens and stores them.
+3. `yahoo-leagues` reads leagues, teams and rosters, refreshing the access token
+   when it expires.
+
+Tokens live in `yahoo_connections`, which has RLS enabled and **no policies at
+all** — unreachable from any browser client, including the row's own owner. Only
+the Edge Functions, holding the service-role key, can read it. The frontend just
+calls `yahoo_connected()`, which returns a boolean.
+
+### Setup (once)
+
+1. Register an app at <https://developer.yahoo.com/apps/create/>:
+   - **Application Type:** Web Application
+   - **Redirect URI:** `https://<your-project-ref>.supabase.co/functions/v1/yahoo-callback`
+   - **API Permissions:** tick **Fantasy Sports** → **Read** (read-only is all
+     this app asks for)
+2. Yahoo gives you a Client ID and Client Secret. In the Supabase dashboard, go
+   to **Edge Functions → Secrets** and add three:
+
+   | secret | value |
+   | ------ | ----- |
+   | `YAHOO_CLIENT_ID` | the Client ID from Yahoo |
+   | `YAHOO_CLIENT_SECRET` | the Client Secret from Yahoo |
+   | `APP_URL` | where to land users after the redirect, e.g. `https://rangerzack.github.io/ff-big-board/` |
+
+   Keep the Client Secret in the dashboard only — it must never end up in
+   `web/config.js` or anywhere else in the frontend.
+3. Sign in to the app, open **My Team**, and click **Connect Yahoo**.
+
+Until those secrets exist, the Connect button returns a clear error saying so;
+nothing else in the app is affected.
 
 ## Data model
 
-| table          | what                                                     |
-| -------------- | -------------------------------------------------------- |
-| `profiles`     | one per user; `is_admin` gates projection editing        |
-| `players`      | the board + user-added players (`board_rank` null)       |
-| `projections`  | `(player_id, week)` → points; week 0 = season baseline   |
-| `teams`        | name, league, `slots` JSON; owned by a user              |
-| `team_players` | roster membership                                        |
+| table                | what                                                       |
+| -------------------- | ---------------------------------------------------------- |
+| `profiles`           | one per user; `is_admin` gates projection editing          |
+| `players`            | the board + user-added players (`board_rank` null); carries `espn_rank`, `sleeper_id`, `bye_week` |
+| `projections`        | `(player_id, week)` → points; week 0 = season baseline; `source` is `sleeper` or `manual` |
+| `teams`              | name, league, `slots` JSON; owned by a user                |
+| `team_players`       | roster membership                                          |
+| `yahoo_connections`  | OAuth tokens; service-role only, no RLS policies           |
+| `yahoo_oauth_states` | single-use OAuth state tokens; service-role only           |
+
+## Edge Functions
+
+| function            | verify_jwt | what                                              |
+| ------------------- | ---------- | ------------------------------------------------- |
+| `sync-projections`  | yes        | pulls Sleeper projections; admin-only via RLS     |
+| `yahoo-auth`        | yes        | starts the Yahoo OAuth flow                       |
+| `yahoo-callback`    | **no**     | Yahoo's redirect target; authenticates on `state` |
+| `yahoo-leagues`     | yes        | reads leagues/teams/rosters, refreshes tokens     |

@@ -52,6 +52,7 @@ async function refreshAuth() {
     state.teams = []; state.team = null; state.rosterIds = [];
     renderTeams(); setTeamHook(null);
   }
+  await guard(renderYahoo);
 }
 
 $('signin-form').onsubmit = (e) => { e.preventDefault(); guard(async () => {
@@ -136,6 +137,105 @@ $('delete-team').onclick = () => guard(async () => {
   if (!confirm('Delete "' + state.team.name + '" and its roster?')) return;
   await state.store.deleteTeam(state.team.id); state.team = null; await loadTeams();
 });
+
+// ---------------------------------------------------------------------------
+// Yahoo import
+// ---------------------------------------------------------------------------
+// Yahoo gives us names, not ids, so match on a normalised name + position.
+const normName = (s) => String(s || '').toLowerCase()
+  .replace(/\s+(jr|sr|ii|iii|iv|v)\.?$/, '').replace(/[^a-z]/g, '');
+
+function matchYahooPlayer(yp) {
+  const key = normName(yp.name);
+  const pos = String(yp.position || '').toUpperCase().split(',')[0].replace('DEF', 'DST');
+  let hit = state.players.find((p) => normName(p.name) === key && p.pos === pos);
+  if (!hit) hit = state.players.find((p) => normName(p.name) === key);
+  return hit || null;
+}
+
+async function renderYahoo() {
+  const connected = state.session ? await state.store.yahooConnected() : false;
+  state.yahooConnected = connected;
+  $('yahoo-card').style.display = state.session ? '' : 'none';
+  $('yahoo-connect').style.display = connected ? 'none' : '';
+  $('yahoo-refresh').style.display = connected ? '' : 'none';
+  $('yahoo-disconnect').style.display = connected ? '' : 'none';
+  $('yahoo-blurb').textContent = connected
+    ? 'Yahoo account connected (read-only). Pick a team below to import its roster.'
+    : "Connect your Yahoo account and pull a real roster in, instead of adding players one at a time. Read-only — the app can see your leagues and rosters, and can't change anything in Yahoo.";
+  if (!connected) { $('yahoo-teams').innerHTML = ''; return; }
+  await loadYahooTeams();
+}
+
+async function loadYahooTeams() {
+  const box = $('yahoo-teams');
+  box.innerHTML = '<p class="hint">Loading your Yahoo leagues…</p>';
+  await guard(async () => {
+    const res = await state.store.yahooTeams();
+    if (!res.teams?.length) { box.innerHTML = '<p class="hint">No NFL teams found on this Yahoo account.</p>'; return; }
+    box.innerHTML = res.teams.map((t) =>
+      '<div class="lrow"><div><span class="nm">' + esc(t.name) + '</span>' +
+      (t.league_name ? '<span class="tm">' + esc(t.league_name) + '</span>' : '') + '</div>' +
+      '<div></div><div class="pts"><button class="fbtn sm" data-yt="' + esc(t.team_key) + '" data-ytn="' + esc(t.name) +
+      '" data-ytl="' + esc(t.league_name || '') + '">Import</button></div></div>').join('');
+    box.querySelectorAll('[data-yt]').forEach((b) => b.onclick = () => importYahooTeam(b.dataset.yt, b.dataset.ytn, b.dataset.ytl));
+  });
+}
+
+async function importYahooTeam(teamKey, teamName, leagueName) {
+  await guard(async () => {
+    toast('Fetching roster from Yahoo…');
+    const res = await state.store.yahooRoster(teamKey);
+    const matched = [], missing = [];
+    for (const yp of res.players || []) {
+      const hit = matchYahooPlayer(yp);
+      if (hit) matched.push(hit); else missing.push(yp.name + (yp.position ? ' (' + yp.position + ')' : ''));
+    }
+    const team = await state.store.createTeam({
+      name: teamName || 'Yahoo team',
+      league: leagueName || 'Yahoo',
+      slots: DEFAULT_SLOTS,
+    });
+    for (const p of matched) await state.store.addToRoster(team.id, p.id);
+    state.team = team;
+    await loadTeams();
+    toast('Imported ' + matched.length + ' players' + (missing.length ? ' — ' + missing.length + ' not on the board' : ''));
+    if (missing.length) {
+      $('yahoo-teams').insertAdjacentHTML('beforeend',
+        '<p class="hint">Not matched to a board player, add them manually if you need them: <b>' +
+        missing.map(esc).join('</b>, <b>') + '</b></p>');
+    }
+  });
+}
+
+$('yahoo-connect').onclick = () => guard(async () => {
+  const url = await state.store.yahooAuthUrl();
+  window.location.href = url;   // Yahoo's consent screen, then back to yahoo-callback
+});
+$('yahoo-refresh').onclick = () => loadYahooTeams();
+$('yahoo-disconnect').onclick = () => guard(async () => {
+  await state.store.yahooDisconnect(); toast('Yahoo disconnected'); await renderYahoo();
+});
+
+// Surface the result of the OAuth round trip, then clean up the URL.
+function handleYahooRedirect() {
+  const q = new URLSearchParams(location.search);
+  const status = q.get('yahoo');
+  if (!status) return;
+  const reasons = {
+    missing_code_or_state: 'Yahoo did not send back an authorization code.',
+    unknown_state: 'That sign-in link was already used. Try connecting again.',
+    state_expired: 'The connection request timed out. Try again.',
+    secrets_not_configured: 'Yahoo credentials are not configured on the server yet.',
+    token_exchange_failed: 'Yahoo rejected the token exchange — check the client ID, secret, and redirect URI.',
+  };
+  if (status === 'connected') toast('Yahoo account connected');
+  else if (status === 'denied') toast('Yahoo connection cancelled', true);
+  else toast(reasons[q.get('reason')] || 'Yahoo connection failed', true);
+  q.delete('yahoo'); q.delete('reason');
+  history.replaceState({}, '', location.pathname + (q.toString() ? '?' + q : ''));
+  if (status === 'connected') showPanel('team');
+}
 
 // Roster
 function renderRoster() {
@@ -292,5 +392,6 @@ async function renderProjections() {
   $('mode-banner').style.display = state.store.mode === 'local' ? '' : 'none';
   await guard(loadPlayers);
   await guard(refreshAuth);
+  handleYahooRedirect();
   state.store.onAuthChange(() => guard(refreshAuth));
 })();

@@ -84,6 +84,30 @@ export class SupabaseStore {
     return data;
   }
 
+  // --- Yahoo ---
+  // The OAuth tokens live in a table no browser client can read; everything
+  // here goes through Edge Functions that hold them server-side.
+  async yahooConnected() {
+    const { data, error } = await this.sb.rpc('yahoo_connected');
+    if (error) return false;
+    return !!data;
+  }
+  async _yahoo(body) {
+    const { data, error } = await this.sb.functions.invoke('yahoo-leagues', { body });
+    if (error) throw new Error(data?.error || error.message);
+    if (data?.error) throw new Error(data.error);
+    return data;
+  }
+  async yahooAuthUrl() {
+    const { data, error } = await this.sb.functions.invoke('yahoo-auth', { body: {} });
+    if (error) throw new Error(data?.error || error.message);
+    if (data?.error) throw new Error(data.error);
+    return data.authorizeUrl;
+  }
+  yahooTeams() { return this._yahoo({ action: 'teams' }); }
+  yahooRoster(teamKey) { return this._yahoo({ action: 'roster', team_key: teamKey }); }
+  yahooDisconnect() { return this._yahoo({ action: 'disconnect' }); }
+
   // --- teams ---
   async teams() {
     const { data, error } = await this.sb.from('teams').select('*').order('created_at');
@@ -182,6 +206,11 @@ export class LocalStore {
   }
   async setProjection(playerId, week, points) { this.db.proj[playerId + ':' + week] = points; this._save(); }
   async syncProjections() { throw new Error('Demo mode: connect Supabase in config.js to sync from Sleeper.'); }
+  async yahooConnected() { return false; }
+  async yahooAuthUrl() { throw new Error('Demo mode: connect Supabase in config.js to link a Yahoo account.'); }
+  async yahooTeams() { throw new Error('Demo mode: connect Supabase in config.js to link a Yahoo account.'); }
+  async yahooRoster() { throw new Error('Demo mode: connect Supabase in config.js to link a Yahoo account.'); }
+  async yahooDisconnect() { return { connected: false }; }
 
   async teams() { return this.db.teams; }
   async createTeam({ name, league, slots }) {
