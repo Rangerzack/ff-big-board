@@ -102,8 +102,10 @@
 
 <!-- Projections (admin) -->
 <div class="panel" id="proj">
-  <div class="toolbar"><label>Week <select id="pj-week"></select></label><input type="search" id="pj-q" placeholder="Filter by name, team, or position…"></div>
-  <p class="hint">Week 0 is the season baseline; a weekly number overrides it for that week only. Status OUT / IR / SUSP and bye weeks remove a player from the optimizer. Changes save immediately and apply to every user.</p>
+  <div class="toolbar"><label>Week <select id="pj-week"></select></label><input type="search" id="pj-q" placeholder="Filter by name, team, or position…">
+    <button class="fbtn" id="pj-sync">↻ Sync this week from Sleeper</button>
+    <button class="fbtn" id="pj-sync-all">Sync all 18 weeks</button></div>
+  <p class="hint">Numbers come from Sleeper's public projections. Week 0 is the season baseline (season total ÷ 17); a weekly number overrides it for that week only. Anything you type here is marked <b>hand-edited</b> and a Sleeper sync will never overwrite it. Status OUT / IR / SUSP and bye weeks remove a player from the optimizer. Changes apply to every user.</p>
   <div id="pj-table" class="card"></div>
 </div>
 
@@ -133,7 +135,7 @@
 </div>
 
 <footer>
-Ranks blend expert consensus (Yates / RotoWire 5-expert / Bleacher Report / CBS Richard), adjusted for 10-team full PPR and corrected for camp news through Aug 26. ADP column is real mock-draft data: Fantasy Football Calculator 10-team PPR ADP, 7,830 drafts, Aug 19–26, 2026. ESPN column is Mike Clay's overall PPR rank (espn.com, Aug 19, 2026); "—" means outside ESPN's top 150. The 2025 line under each player is last season's PPR production (Sleeper game logs): season total, per-game average, and worst/best single game counting only games actually played — rookies show "No 2025 NFL stats". Note the elite-TE market split: casual mocks show Bowers mid-30s, FantasyPros consensus has him ~pick 20 — the round plans assume a sharp room.
+Ranks blend expert consensus (Yates / RotoWire 5-expert / Bleacher Report / CBS Richard), adjusted for 10-team full PPR and corrected for camp news through Aug 26. ADP column is real mock-draft data: Fantasy Football Calculator 10-team PPR ADP, 7,830 drafts, Aug 19–26, 2026. ESPN column is Mike Clay's overall PPR rank (espn.com, Aug 19, 2026); "—" means outside ESPN's top 150. Lineup projections and bye weeks come from Sleeper's public projections API. The 2025 line under each player is last season's PPR production (Sleeper game logs): season total, per-game average, and worst/best single game counting only games actually played — rookies show "No 2025 NFL stats". Note the elite-TE market split: casual mocks show Bowers mid-30s, FantasyPros consensus has him ~pick 20 — the round plans assume a sharp room.
 </footer>
 </div>
 <div id="toast" class="toast"></div>

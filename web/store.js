@@ -61,18 +61,27 @@ export class SupabaseStore {
   }
 
   // --- projections ---
-  // Returns Map<player_id, points> for the week, falling back to week 0.
+  // Returns { points: Map<player_id, points>, sources: Map<player_id, source> }
+  // for the given week, falling back to the week-0 baseline where a weekly
+  // number doesn't exist (a bye week, or a player Sleeper doesn't project).
   async projections(week) {
-    const { data, error } = await this.sb.from('projections').select('player_id, week, points').in('week', week === 0 ? [0] : [0, week]);
+    const { data, error } = await this.sb.from('projections').select('player_id, week, points, source').in('week', week === 0 ? [0] : [0, week]);
     if (error) throw error;
-    const m = new Map();
-    for (const r of data) if (r.week === 0 && !m.has(r.player_id)) m.set(r.player_id, Number(r.points));
-    for (const r of data) if (r.week === week && week !== 0) m.set(r.player_id, Number(r.points));
-    return m;
+    const points = new Map(), sources = new Map();
+    for (const r of data) if (r.week === 0) { points.set(r.player_id, Number(r.points)); sources.set(r.player_id, r.source); }
+    for (const r of data) if (r.week === week && week !== 0) { points.set(r.player_id, Number(r.points)); sources.set(r.player_id, r.source); }
+    return { points, sources };
   }
   async setProjection(playerId, week, points) {
     const { error } = await this.sb.from('projections').upsert({ player_id: playerId, week, points, source: 'manual', updated_at: new Date().toISOString() });
     if (error) throw error;
+  }
+  // Re-pull projections from Sleeper (admin only; enforced by RLS in the function).
+  async syncProjections(opts = {}) {
+    const { data, error } = await this.sb.functions.invoke('sync-projections', { body: opts });
+    if (error) throw new Error(data?.error || error.message);
+    if (data?.error) throw new Error(data.error);
+    return data;
   }
 
   // --- teams ---
@@ -163,15 +172,16 @@ export class LocalStore {
     this._save();
   }
   async projections(week) {
-    const m = new Map();
-    for (const p of await this.players()) m.set(p.id, p.baseline);
+    const points = new Map(), sources = new Map();
+    for (const p of await this.players()) { points.set(p.id, p.baseline); sources.set(p.id, 'baseline'); }
     for (const [k, v] of Object.entries(this.db.proj)) {
       const [pid, w] = k.split(':').map(Number);
-      if (w === 0 || w === week) m.set(pid, v);
+      if (w === 0 || w === week) { points.set(pid, v); sources.set(pid, 'manual'); }
     }
-    return m;
+    return { points, sources };
   }
   async setProjection(playerId, week, points) { this.db.proj[playerId + ':' + week] = points; this._save(); }
+  async syncProjections() { throw new Error('Demo mode: connect Supabase in config.js to sync from Sleeper.'); }
 
   async teams() { return this.db.teams; }
   async createTeam({ name, league, slots }) {

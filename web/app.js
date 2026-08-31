@@ -185,11 +185,22 @@ const weekSel = $('week');
 weekSel.innerHTML = '<option value="0">Season baseline</option>' + Array.from({ length: SEASON_WEEKS }, (_, i) => '<option value="' + (i + 1) + '">Week ' + (i + 1) + '</option>').join('');
 weekSel.onchange = () => { state.week = Number(weekSel.value); state.overrides = {}; renderLineup(); };
 
+// Describes where the numbers on screen came from, so nobody has to guess.
+function projSourceLabel(roster, sources) {
+  if (state.store.mode === 'local') return 'Projections are the built-in baseline curve (demo mode).';
+  const counts = {};
+  for (const p of roster) { const s = sources.get(p.id) || 'none'; counts[s] = (counts[s] || 0) + 1; }
+  const names = { sleeper: 'Sleeper', manual: 'hand-edited', baseline: 'the fallback curve', none: 'unprojected' };
+  const parts = Object.entries(counts).sort((a, b) => b[1] - a[1])
+    .map(([s, n]) => n + ' from ' + (names[s] || s));
+  return 'Projections: ' + parts.join(', ') + '.';
+}
+
 async function renderLineup() {
   const box = $('lineup-out');
   if (!state.team) { box.innerHTML = '<p class="hint">' + (state.session ? 'Create a team first under My Team.' : 'Sign in and create a team to build a lineup.') + '</p>'; return; }
   await guard(async () => {
-    const proj = await state.store.projections(state.week);
+    const { points: proj, sources } = await state.store.projections(state.week);
     const roster = state.rosterIds.map((id) => state.byId.get(id)).filter(Boolean)
       .map((p) => ({ ...p, points: state.overrides[p.id] ?? proj.get(p.id) ?? 0 }));
     const res = optimizeLineup(roster, state.team.slots, { week: state.week });
@@ -213,8 +224,8 @@ async function renderLineup() {
         '<div class="pts"><input type="number" step="0.1" value="' + p.points + '" data-ov="' + p.id + '"></div></div>').join('') || '<p class="hint">Empty bench.</p>') + '</div>' +
       (res.excluded.length ? '<div class="card"><div class="rl">Not available</div>' + res.excluded.map((x) =>
         '<div class="lrow"><div class="slot dim">' + x.reason + '</div><div><span class="nm">' + esc(x.player.name) + '</span>' + posTag(x.player.pos) + '</div><div></div></div>').join('') + '</div>' : '') +
-      '<p class="hint">Projections are ' + (state.store.mode === 'local' ? 'the built-in baseline curve' : 'shared league projections') +
-      '. Edit any number to see the lineup re-optimize — edits here are for this session only' + (state.profile?.is_admin ? '; use the Projections tab to save them for everyone' : '') + '.</p>';
+      '<p class="hint">' + projSourceLabel(roster, sources) +
+      ' Edit any number to see the lineup re-optimize — edits here are for this session only' + (state.profile?.is_admin ? '; use the Projections tab to save them for everyone' : '') + '.</p>';
 
     box.querySelectorAll('[data-ov]').forEach((i) => i.onchange = () => { state.overrides[Number(i.dataset.ov)] = Number(i.value); renderLineup(); });
   });
@@ -228,18 +239,33 @@ pjWeek.innerHTML = weekSel.innerHTML;
 pjWeek.onchange = renderProjections;
 $('pj-q').oninput = renderProjections;
 
+function wireSync(id, opts, label) {
+  $(id).onclick = () => guard(async () => {
+    const btn = $(id), original = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Syncing…';
+    try {
+      const r = await state.store.syncProjections(opts());
+      toast('Synced ' + r.written + ' projections' + (r.skipped_manual ? ' (' + r.skipped_manual + ' hand-edited rows left alone)' : ''));
+      await renderProjections();
+    } finally { btn.disabled = false; btn.textContent = original; }
+  });
+}
+wireSync('pj-sync', () => { const w = Number(pjWeek.value); return w === 0 ? { weeks: [] } : { weeks: [w] }; });
+wireSync('pj-sync-all', () => ({ all: true }));
+
 async function renderProjections() {
   if (!state.profile?.is_admin) return;
   await guard(async () => {
     const week = Number(pjWeek.value);
-    const proj = await state.store.projections(week);
+    const { points: proj, sources } = await state.store.projections(week);
     const q = $('pj-q').value.trim().toLowerCase();
     const rows = state.players.filter((p) => !q || p.name.toLowerCase().includes(q) || p.team.toLowerCase() === q || p.pos.toLowerCase() === q).slice(0, 80);
     $('pj-table').innerHTML = '<div class="lrow head"><div>Player</div><div>Status / Bye</div><div class="pts">Pts</div></div>' + rows.map((p) =>
       '<div class="lrow"><div><span class="nm">' + esc(p.name) + '</span>' + posTag(p.pos) + '<span class="tm">' + esc(p.team) + '</span></div>' +
       '<div class="inl"><select data-st="' + p.id + '">' + ['ACT', 'Q', 'D', 'OUT', 'IR', 'SUSP'].map((s) => '<option' + (p.status === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select>' +
       '<input type="number" min="1" max="18" placeholder="bye" value="' + (p.bye_week ?? '') + '" data-bye="' + p.id + '"></div>' +
-      '<div class="pts"><input type="number" step="0.1" value="' + (proj.get(p.id) ?? '') + '" data-pj="' + p.id + '"></div></div>').join('');
+      '<div class="pts"><input type="number" step="0.1" value="' + (proj.get(p.id) ?? '') + '" data-pj="' + p.id + '" title="' +
+      (sources.get(p.id) === 'manual' ? 'Hand-edited — a Sleeper sync will not overwrite this' : 'From Sleeper') + '"></div></div>').join('');
     $('pj-table').querySelectorAll('[data-pj]').forEach((i) => i.onchange = () => guard(async () => {
       await state.store.setProjection(Number(i.dataset.pj), week, Number(i.value)); toast('Saved');
     }));
